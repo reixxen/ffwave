@@ -2,34 +2,38 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"strings"
 
+	"github.com/reixxen/ffwave/pkg/exec"
 	"github.com/reixxen/ffwave/pkg/log"
-	"github.com/reixxen/ffwave/pkg/transcode"
+	"github.com/reixxen/ffwave/pkg/transcoder"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{}))
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		AddSource: false,
+	}))
 	ctx := log.WithLogger(context.Background(), logger)
 
-	filePath := "input.mp3"
-	fileName := filepath.Base(filePath)
-	fileNameWithoutExt := strings.TrimSuffix(fileName, filepath.Ext(fileName))
-	outputDir := filepath.Join("./uploads", fmt.Sprintf("%s_output", fileNameWithoutExt))
+	inputFile := "input.mp3"
+	outputDir := "output"
 
-	if err := os.MkdirAll(outputDir, os.ModePerm); err != nil {
-		panic(err)
+	ffclient, err := transcoder.NewFFmpegClient(exec.New())
+	if err != nil {
+		logger.Error(err.Error())
+		os.Exit(1)
 	}
 
-	service := transcode.NewTranscoder(transcode.HLS)
+	transcoder := transcoder.New(ffclient, transcoder.FormatHLS, transcoder.CodecAAC)
 
-	successful, failed := service.Transcode(ctx, filePath, outputDir, fileNameWithoutExt)
-
-	fmt.Printf("Transcoding completed for %s\n", fileNameWithoutExt)
-	fmt.Println("Success:", successful)
-	fmt.Println("Failed:", failed)
+	summary, err := transcoder.Transcode(ctx, inputFile, outputDir)
+	if err != nil {
+		logger.Error("transcoding failed",
+			slog.String("error", err.Error()),
+			slog.Int("success_count", len(summary.Success)),
+			slog.Int("failed_count", len(summary.Failed)),
+		)
+		os.Exit(1)
+	}
 }
